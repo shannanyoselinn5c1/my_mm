@@ -138,9 +138,13 @@ docker compose -f deploy/docker-compose.yml exec postfix \
 База:
 
 ```
+mkdir -p backups
 docker compose -f deploy/docker-compose.yml exec -T postgres \
-  pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > backups/db-$(date +%F).sql.gz
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' | gzip > backups/db-$(date +%F).sql.gz
 ```
+
+Переменные берутся из env контейнера postgres (deploy/.env не нужен,
+значения не попадают в историю shell).
 
 Файлы Mattermost (вложения, конфиг) и сертификаты Caddy:
 
@@ -154,8 +158,24 @@ sudo tar czf backups/mm-files-$(date +%F).tar.gz \
 ```
 gunzip -c backups/db-YYYY-MM-DD.sql.gz | \
   docker compose -f deploy/docker-compose.yml exec -T postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
+
+Восстановление файлов Mattermost и Caddy (из mm-files-*.tar.gz). Нужно только
+при потере/повреждении томов — апгрейд MM и миграции трогают только БД,
+файловые тома не меняют. При откате апгрейда достаточно БД + возврата тега.
+
+```
+docker compose -f deploy/docker-compose.yml stop mattermost caddy
+sudo tar xzf backups/mm-files-YYYY-MM-DD.tar.gz        # из корня репо, пути в архиве уже deploy/volumes/...
+sudo chown -R 65534:65534 deploy/volumes/mattermost deploy/volumes/caddy
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+Порядок полного восстановления с нуля: поднять стек до старта mattermost
+(или остановить mattermost) → восстановить файлы → восстановить БД → up.
+Восстановить БД старой схемы поверх уже мигрировавшей нельзя — сначала
+возвращаем дамп, потом версия образа, которая с этой схемой совместима.
 
 ## Обновление
 
@@ -177,6 +197,10 @@ OA_calc (legacy message attachments продолжают работать и т�
   только восстановлением из бэкапа + возвратом тега.
 - `start_period` healthcheck mattermost поднят до 240s: миграции схемы major-версии
   идут при старте, пинговать раньше времени нельзя.
+- Образ v12+ дистролесс (нет shell/curl): healthcheck заменён с HTTP-ping через
+  curl на `/mattermost/bin/mattermost version` (exit 0). Сигнал «приложение
+  слушает 8065» теперь не проверяется изнутри контейнера — при живом контейнере
+  и неработающем HTTP смотреть `logs -f mattermost`.
 - **До** апгрейда проверить, что Bleve-поиск выключен (System Console → Experimental →
   Bleve, в config.json — `BleveSettings`): в v11 Bleve удалён, включённый до апгрейда
   Bleve + `DisableDatabaseSearch=true` ломает поиск после. По умолчанию тут DB-поиск,

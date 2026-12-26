@@ -139,7 +139,9 @@ services:
       MM_METRICSETTINGS_ENABLE: "false"
       TZ: ${TZ}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8065/api/v4/system/ping"]
+      # Образ v12+ дистролесс: нет shell/curl/wget. Проверяем родным бинарником
+      # (exit 0 = конфиг и приложение в порядке). HTTP-ping изнутри невозможен.
+      test: ["CMD", "/mattermost/bin/mattermost", "version"]
       interval: 30s
       timeout: 10s
       retries: 5
