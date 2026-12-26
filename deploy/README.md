@@ -164,6 +164,34 @@ gunzip -c backups/db-YYYY-MM-DD.sql.gz | \
 3. `docker compose -f deploy/docker-compose.yml pull && docker compose -f deploy/docker-compose.yml up -d`.
 4. Mattermost сам мигрирует схему БД при старте (п. 6.1).
 
+### Major-апгрейд 10.5 → 12.2 (декабрь 2026)
+
+Причина: 10.5 ESR потерял поддержку 2025-11-15 (security-патчей нет больше года); заодно
+с v11.10 доступны Mattermost Blocks — формат интерактивных постов для будущего бота
+OA_calc (legacy message attachments продолжают работать и транслируются в Blocks при рендере).
+
+Особенности выбранного пути:
+
+- Прыжок 10.5 ESR → 12.2 минует 11.7 ESR. Mattermost такой переход поддерживает, но не
+  тестирует (протестирован только ESR → ESR). Поэтому бэкап БД **обязателен**, откат —
+  только восстановлением из бэкапа + возвратом тега.
+- `start_period` healthcheck mattermost поднят до 240s: миграции схемы major-версии
+  идут при старте, пинговать раньше времени нельзя.
+- **До** апгрейда проверить, что Bleve-поиск выключен (System Console → Experimental →
+  Bleve, в config.json — `BleveSettings`): в v11 Bleve удалён, включённый до апгрейда
+  Bleve + `DisableDatabaseSearch=true` ломает поиск после. По умолчанию тут DB-поиск,
+  том `bleve-indexes` смонтирован «на вырост» — после успешного апгрейда можно убрать.
+- Playbooks на Team Edition в v11+ не работает — для этого деплоя неактуально:
+  prepackaged-плагины отключены (env + пустой tmpfs), плагинов нет.
+- GitLab SSO из Team Edition удалён — не используется.
+- Лимит Team Edition снижен до 250 пользователей (было 1000) — для нашего масштаба не критично.
+- Site URL и SMTP в v11+ меняются только системными админами; у нас они задаются
+  env-переменными при старте контейнера — это не рядовой пользователь, поведение то же.
+
+После `up -d` смотреть `docker compose -f deploy/docker-compose.yml logs -f mattermost`:
+миграции должны пройти без ошибок, затем healthcheck зелёный и вход через
+`https://${MM_DOMAIN}` работает.
+
 ## Лимиты ресурсов (под сервер 2c × 3.2 ГГц / 4 ГБ / 50 ГБ)
 
 | сервис     | cpus | mem    |

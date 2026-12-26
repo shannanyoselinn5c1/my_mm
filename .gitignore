@@ -6,4 +6,9 @@ backups/
 *.tgz
 collect-logs.sh
 diag-postgres.sh
+mm-mail-diag.sh
+mm-notify-diag.sh
 deploy_req.txt
+__pycache__/
+.venv/
+logs

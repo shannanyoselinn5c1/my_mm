@@ -53,7 +53,9 @@ services:
       start_period: 30s
 
   mattermost:
-    image: mattermost/mattermost-team-edition:10.5.14
+    # 10.5 ESR -> 12.2 (jump over 11.7 ESR): supported, but not tested by Mattermost.
+    # Rollback = revert tag + restore DB backup (see README, "Обновление").
+    image: mattermost/mattermost-team-edition:12.2.1
     restart: always
     user: nobody
     read_only: true
@@ -97,6 +99,7 @@ services:
       MM_SERVICESETTINGS_FORWARD80TO443: "false"
       MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
       MM_SERVICESETTINGS_ENABLELINKPREVIEWS: "false"
+      MM_SERVICESETTINGS_COLLAPSEDTHREADS: "disabled"
       MM_FILESETTINGS_DRIVERNAME: local
       MM_FILESETTINGS_DIRECTORY: /mattermost/data/
       MM_FILESETTINGS_MAXFILESIZE: "52428800"
@@ -140,7 +143,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 90s
+      # major-апгрейд гоняет миграции схемы при старте — даём время до первого пробы
+      start_period: 240s
 
   caddy:
     image: hub.xtra.vg/prof-medics-chat/mattermost-caddy:2.8.4
