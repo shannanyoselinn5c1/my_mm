@@ -72,7 +72,7 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
 
     sess = store.get(user_id)
     if sess is None:
-        return {"ephemeral_text": "Сессия не найдена (или чужая). Начните заново: /oa"}
+        return {"ephemeral_text": "Сессия не найдена (или чужая). Начните заново: /start"}
     patient = sess["patient"]
     if post_id:
         sess["post_id"] = post_id
@@ -204,14 +204,14 @@ async def handle_dialog_submit(payload: dict, store, cfg, mm) -> dict:
 
     sess = store.get(user_id)
     if sess is None or not state:
-        return {"errors": {"value": "Сессия потеряна. Начните заново: /oa"}}
+        return {"errors": {"value": "Сессия потеряна. Начните заново: /start"}}
     patient = sess["patient"]
     if getattr(patient, "params", None) is None:
-        return {"errors": {"value": "Сессия потеряна. Начните заново: /oa"}}
+        return {"errors": {"value": "Сессия потеряна. Начните заново: /start"}}
 
     param = patient.params.data.get(state)
     if param is None:
-        return {"errors": {"value": "Параметр не найден. Начните заново: /oa"}}
+        return {"errors": {"value": "Параметр не найден. Начните заново: /start"}}
 
     try:
         value = validate_value(param, raw)

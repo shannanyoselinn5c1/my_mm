@@ -152,9 +152,7 @@ services:
       start_period: 240s
 
   oa-bot:
-    #image: hub.xtra.vg/prof-medics-chat/oa-bot:0.1.0
-    build:
-      context: ../bots
+    image: hub.xtra.vg/prof-medics-chat/oa-bot:0.1.0
     restart: always
     user: nobody
     read_only: true

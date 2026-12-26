@@ -184,8 +184,17 @@ docker compose -f deploy/docker-compose.yml up -d
 
 1. Поднять тег `image:` сервиса в `docker-compose.yml` (зафиксированный, п. 4.2).
 2. Сделать бэкап (см. выше).
-3. `docker compose -f deploy/docker-compose.yml pull && docker compose -f deploy/docker-compose.yml up -d`.
-4. Mattermost сам мигрирует схему БД при старте (п. 6.1).
+3. Собрать образы `hub.xtra.vg/...` локально (реестра пока нет — отклонение №3),
+   из корня репо:
+   ```bash
+   docker build --tag hub.xtra.vg/prof-medics-chat/oa-bot:0.1.0 --file bots/Dockerfile .
+   docker build --tag hub.xtra.vg/prof-medics-chat/mattermost-caddy:2.8.4 \
+     --target mattermost-caddy --file deploy/Dockerfile .
+   ```
+4. `docker compose -f deploy/docker-compose.yml pull postgres mattermost postfix`
+   (только внешние образы!) и `docker compose -f deploy/docker-compose.yml up -d`.
+   Глобальный `pull` без списка сервисов упадёт на несуществующем hub.xtra.vg.
+5. Mattermost сам мигрирует схему БД при старте (п. 6.1).
 
 ### Major-апгрейд 10.5 → 12.2 (декабрь 2026)
 

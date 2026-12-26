@@ -3,3 +3,6 @@ backups/
 .idea/
 Environment/
 *.png
+bots/.venv/
+bots/**/__pycache__/
+bots/tests/
