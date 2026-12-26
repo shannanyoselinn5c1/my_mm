@@ -102,7 +102,10 @@ Caddy автоматически:
 ## Сетевая модель
 
 - `db` (internal) — postgres + mattermost. Изолирован от интернета.
-- `web` (internal) — mattermost + caddy. Внутренняя связь между reverse proxy и приложением.
+- `web` (internal) — mattermost + caddy + oa-bot. Внутренняя связь между reverse proxy,
+  приложением и ботом (бот ходит в MM API `http://mattermost:8065`, MM дёргает
+  колбэки кнопок `http://oa-bot:8000`; у mattermost для этого включён
+  `MM_SERVICESETTINGS_ALLOWEDUNTRUSTEDINTERNALCONNECTIONS: "oa-bot"`).
 - `mail` (internal) — mattermost + postfix. SMTP для email-уведомлений и инвайтов.
 - `egress` — caddy + mattermost + postfix. Caddy: ACME (Let's Encrypt) и OCSP.
   Mattermost: push-уведомления. Postfix: исходящая отправка email.
@@ -216,15 +219,30 @@ OA_calc (legacy message attachments продолжают работать и т�
 миграции должны пройти без ошибок, затем healthcheck зелёный и вход через
 `https://${MM_DOMAIN}` работает.
 
+## Бот oa-bot (калькулятор OA_calc)
+
+Сервис `oa-bot` (образ `hub.xtra.vg/prof-medics-chat/oa-bot:0.1.0`, собирается
+из корня репо: `docker build --tag hub.xtra.vg/prof-medics-chat/oa-bot:0.1.0
+--file bots/Dockerfile .`). Код и регистрация бота/slash-команды — см.
+`bots/README.md`.
+
+- env из `deploy/.env`: `MM_BOT_TOKEN` (обязателен), `MM_SLASH_TOKEN` (опционален).
+- Сети: только `web`; публичных портов нет; в `db` не подключён.
+- Режим: только личные сообщения — /start из канала отклоняется, сессии
+  создаются только в DM (проверка типа канала через MM API).
+- Сессии в RAM: рестарт контейнера сбрасывает незавершённые диалоги пользователей.
+- Логи: `docker compose -f deploy/docker-compose.yml logs -f oa-bot`.
+
 ## Лимиты ресурсов (под сервер 2c × 3.2 ГГц / 4 ГБ / 50 ГБ)
 
 | сервис     | cpus | mem    |
 |------------|------|--------|
 | postgres   | 0.75 | 1g     |
 | mattermost | 1.0  | 1g     |
+| oa-bot     | 0.5  | 256m   |
 | caddy      | 0.25 | 128m   |
 | postfix    | 0.25 | 128m   |
-| **итого**  | 2.25 | ~2.26g |
+| **итого**  | 2.75 | ~2.5g  |
 
 Запас по CPU и RAM — для ОС, бэкапов, всплесков. Лимиты в пределах регламента
 (≤1 на сервис, ≤3 суммарно — пп. 4.14, 4.15). `mem_limit` = `memswap_limit` у всех сервисов,
