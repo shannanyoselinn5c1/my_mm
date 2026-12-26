@@ -210,6 +210,26 @@ async def test_back_to_params_from_report_keeps_values(env):
     text_blocks = [b for b in resp["update"]["props"]["mm_blocks"]
                    if b["type"] == "text"]
     assert any("✓" in b["text"] for b in text_blocks), "заполненные значения потерялись"
+    assert any("170" in b["text"] for b in text_blocks), "введённые значения не видны"
+
+
+async def test_params_menu_human_readable_status(env):
+    """Регрессия «normal_f вместо русского»: статусная строка меню СМА
+    показывает человекочитаемые состояния ВСЕХ параметров, включая
+    незаполненные рост/вес, и не содержит сырых id вариантов."""
+    store, mm = env
+    await handle_action(action("u1", "func-sma_count"), store, CFG, mm)
+    await handle_action(action("u1", "ok-sma"), store, CFG, mm)
+    resp = await handle_action(action("u1", "to-params"), store, CFG, mm)
+    texts = [b["text"] for b in resp["update"]["props"]["mm_blocks"]
+             if b["type"] == "text"]
+    status = "\n".join(texts)
+    assert "normal_f" not in status and "normal_b" not in status
+    assert "no_discomfort" not in status
+    # незаполненные текстовые параметры видны в списке
+    assert "•" in status and "рост" in status and "вес" in status
+    # дефолты параметров-выбора показаны по-русски
+    assert "норма" in status or "2.5" in status
 
 
 async def test_unknown_action(env):

@@ -22,13 +22,18 @@ def _params_options(patient) -> list[tuple[str, str]]:
     return [(b.text, b.id) for b in btns]
 
 
-def _filled_summary(patient) -> str:
-    """Статус заполнения ТЕКУЩИХ параметров функции (data — общий каталог на 31)."""
+def _params_status(patient) -> str:
+    """Статус ВСЕХ параметров функции в человекочитаемом виде.
+
+    button_text у параметров сам кодирует состояние: для выбора —
+    «вес плода от 2.5 до 4кг»/«плодный пузырь: норма» (дефолты легальны),
+    для текстового ввода — «рост: 170» или просто «рост», если не введён.
+    """
     lines = []
     for pid in patient.params.current_params:
         p = patient.params.current_params[pid]
-        if getattr(p, 'value', None):  # truthy: None/''/0 = не заполнено
-            lines.append(f"✓ {p.btn_text}: {p.value}")
+        mark = "✓" if getattr(p, 'value', None) else "•"
+        lines.append(f"{mark} {p.button_text}")
     return "\n".join(lines)
 
 
@@ -37,7 +42,7 @@ def _render_params_menu(patient, cfg) -> dict:
     return blocks.params_menu(
         topic=patient.topic,
         options=_params_options(patient),
-        filled_summary=_filled_summary(patient),
+        filled_summary=_params_status(patient),
         count_flag=patient.params.all_params_filled,
         action_url=cfg.action_url,
     )
