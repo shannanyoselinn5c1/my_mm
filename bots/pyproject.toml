@@ -1,0 +1,16 @@
+[tool.poetry]
+name = "oa-mm-bots"
+version = "0.1.0"
+description = "Боты prof-medics-chat для Mattermost. Ядро oa_calc завендорено из EgorVjalkov/OA_calc."
+authors = ["EgorVjalkov <e.vjalkov@yandex.ru>"]
+readme = "README.md"
+packages = [{ include = "oac" }]
+
+[tool.poetry.dependencies]
+python = "^3.10"
+fastnumbers = "^5.1.0"
+prettytable = "^3.10.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
