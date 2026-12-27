@@ -62,7 +62,7 @@ def props(blocks: list, registry: dict) -> dict:
 # ---------------------------------------------------------------- окна
 
 def func_menu(funcs: list[tuple[str, str]], action_url: str) -> dict:
-    """greet_window: выбор функции расчёта.
+    """greet_window: выбор функции расчёта + выход («спасибо, не надо»).
 
     Текст заголовка передаётся полем message поста — здесь только кнопки,
     иначе MM отрисует заголовок дважды. Печать сводного отчёта не нужна:
@@ -73,6 +73,8 @@ def func_menu(funcs: list[tuple[str, str]], action_url: str) -> dict:
     for text, fid in funcs:
         ids.append(f"func-{fid}")
         blocks.append(_button(text, f"func-{fid}", style="primary"))
+    ids.append("finish")
+    blocks.append(_button("спасибо, не надо", "finish"))
     return props(blocks, _registry(action_url, ids))
 
 

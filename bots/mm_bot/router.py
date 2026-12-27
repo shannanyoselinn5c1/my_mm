@@ -215,9 +215,11 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
         return _update(result, blocks.report(result, cfg.action_url))
 
     if action == "finish":
+        # «задача решена!» из окна результата / «спасибо, не надо» из меню:
+        # допечатать незакрытый расчёт и закрыть сессию
         await _print_pending_report(sess, patient, mm, channel_id)
         store.close(user_id)
-        return _update("Задача решена. Отчёты — сообщениями выше в этом чате.",
+        return _update("До встречи! Если были расчёты — отчёты сообщениями выше.",
                        blocks.finish(""))
 
     logger.warning("Неизвестное действие: %r", action)

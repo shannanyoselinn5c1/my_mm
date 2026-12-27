@@ -285,6 +285,18 @@ def fill_all(patient):
             p.value = p.get_btns()[0].id
 
 
+async def test_thanks_no_closes_session_without_report(env):
+    """«спасибо, не надо» из меню функций: сессия закрыта, флуда нет."""
+    store, mm = env
+    await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)
+    mm.posts.clear()
+    resp = await handle_action(action("u1", "finish"), store, CFG, mm)
+    assert resp["update"]["props"] == {}
+    assert "До встречи" in resp["update"]["message"]
+    assert not mm.posts  # без расчётов — ничего не печатаем
+    assert store.get("u1") is None
+
+
 async def test_full_calculation_and_finish(env):
     store, mm = env
     await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)

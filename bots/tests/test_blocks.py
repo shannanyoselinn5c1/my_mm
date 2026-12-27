@@ -53,7 +53,9 @@ def test_func_menu():
     p = blocks.func_menu(FUNCS, action_url=URL)
     check_props(p)
     btns = [b for b in p["mm_blocks"] if b["type"] == "button"]
-    assert len(btns) == 3
+    assert len(btns) == 4  # 3 функции + «спасибо, не надо»
+    assert btns[-1]["text"] == "спасибо, не надо"
+    assert btns[-1]["action_id"] == "finish"
     # сводной «печати результатов» больше нет — отчёты печатает каждый расчёт
     assert not any(b["action_id"] == "finish-print" for b in btns)
 
