@@ -59,12 +59,17 @@ def _render_params_menu(patient, cfg) -> dict:
 
 def _render_func_menu(patient, cfg) -> dict:
     patient.func_id = None
-    return blocks.func_menu(funcs, has_results=not patient.is_results_empty,
-                            action_url=cfg.action_url)
+    return blocks.func_menu(funcs, action_url=cfg.action_url)
 
 
 def _update(message: str, props: dict) -> dict:
     return {"update": {"message": message, "props": props}}
+
+
+def _params_update(sess, patient, cfg) -> dict:
+    """Ответ-обновление до меню параметров (+ трекинг окна для печати отчёта)."""
+    sess["window"] = "params"
+    return _update(patient.topic, _render_params_menu(patient, cfg))
 
 
 # ------------------------------------------------------------- экшены
@@ -76,13 +81,31 @@ def _match(action: str, prefix: str, items: list[tuple[str, str]]) -> str | None
     return None
 
 
+async def _print_pending_report(sess, patient, mm, fallback_channel: str = "") -> None:
+    """Печать непропечатанного результата отдельным постом (один раз).
+
+    sess['unprinted'] ставится при расчёте и снимается здесь —
+    при любом выходе (меню функций / «задача решена» / новый /start).
+    """
+    if not sess.pop("unprinted", None):
+        return
+    if patient is None or patient.is_results_empty:
+        return
+    try:
+        await mm.create_post(sess.get("channel_id") or fallback_channel,
+                             patient.get_reports(last=True), {})
+    except Exception:
+        logger.exception("Не удалось напечатать отчёт отдельным постом")
+        sess["unprinted"] = patient.func_id  # попробуем напечатать при следующем выходе
+
+
 async def handle_action(payload: dict, store, cfg, mm) -> dict:
     """Обработка клика кнопки/селекта. Возвращает JSON-ответ для MM."""
     user_id = payload.get("user_id", "")
     ctx = payload.get("context") or {}
     action = ctx.get("a", "")
     post_id = payload.get("post_id")
-    channel_id = payload.get("channel_id")
+    channel_id = payload.get("channel_id") or ""
 
     sess = store.get(user_id)
     if sess is None:
@@ -106,18 +129,18 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
             return _update(sma_confirm_text,
                            blocks.sma_confirm(cfg.action_url))
         patient.func_id = fid
-        return _update(patient.topic, _render_params_menu(patient, cfg))
+        return _params_update(sess, patient, cfg)
 
     # --- смa: подтверждение
     if action == "ok-sma":
         patient.func_id = "sma_count"
-        return _update(patient.topic, _render_params_menu(patient, cfg))
+        return _params_update(sess, patient, cfg)
 
     # --- выбор шкалы APACHE
     aid_fid = _match(action, "apache-", apaches)
     if aid_fid is not None:
         patient.func_id = aid_fid
-        return _update(patient.topic, _render_params_menu(patient, cfg))
+        return _params_update(sess, patient, cfg)
 
     # --- выбор параметра (select)
     if action == "param":
@@ -140,7 +163,7 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
             message = (f"{current.topic}\n\nВведите значение сообщением в этот чат "
                        "(числом, можно с запятой: 170 или 1,5).")
             return _update(message, blocks.input_window(cfg.action_url))
-        sess.pop("awaiting", None)
+        sess["window"] = "input"
         variants = [(b.text, b.id) for b in current.get_btns()]
         return _update(current.topic,
                        blocks.param_values(current.topic, variants, cfg.action_url))
@@ -151,16 +174,34 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
         for text, vid in [(b.text, b.id) for b in current.get_btns()]:
             if action == blocks.aid(f"value-{vid}"):
                 current.value = vid
-                return _update(patient.topic, _render_params_menu(patient, cfg))
+                return _params_update(sess, patient, cfg)
         return {"error": {"message": "Значение не найдено"}}
 
     # --- навигация
     if action == "to-params":
         sess.pop("awaiting", None)
-        return _update(patient.topic, _render_params_menu(patient, cfg))
+        return _params_update(sess, patient, cfg)
 
     if action == "to-funcs":
         sess.pop("awaiting", None)
+        # результат (если ещё не напечатан) — отдельным постом, ЗАТЕМ
+        # пересоздаём интерактивный пост ниже: меню всегда свежее сообщение,
+        # отчёт лежит прямо над ним — удобно на мобилке
+        await _print_pending_report(sess, patient, mm, channel_id)
+        sess["window"] = "func"
+        try:
+            new_post = await mm.create_post(
+                channel_id, "Выберите функцию для расчетов",
+                _render_func_menu(patient, cfg))
+            new_id = (new_post or {}).get("id")
+            if new_id:
+                old_post_id = sess.get("post_id")
+                sess["post_id"] = new_id
+                if old_post_id and old_post_id != new_id:
+                    await mm.delete_post(old_post_id)
+                return {}
+        except Exception:
+            logger.exception("Не удалось пересоздать пост меню — патчим старый на месте")
         return _update("Выберите функцию для расчетов",
                        _render_func_menu(patient, cfg))
 
@@ -168,18 +209,16 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
         sess.pop("awaiting", None)
         patient.change_func()
         patient.get_result()
+        sess["unprinted"] = patient.func_id
+        sess["window"] = "report"
         result = patient.get_reports(last=True)
         return _update(result, blocks.report(result, cfg.action_url))
 
     if action == "finish":
-        result = patient.get_reports()
+        await _print_pending_report(sess, patient, mm, channel_id)
         store.close(user_id)
-        return _update(result, blocks.finish(result))
-
-    if action == "finish-print":
-        result = patient.get_reports()
-        store.close(user_id)
-        return _update(result, blocks.finish(result))
+        return _update("Задача решена. Отчёты — сообщениями выше в этом чате.",
+                       blocks.finish(""))
 
     logger.warning("Неизвестное действие: %r", action)
     return {"error": {"message": "Неизвестное действие"}}
@@ -211,23 +250,19 @@ async def handle_slash(form: dict, store, cfg, mm) -> dict:
 
     from oac.program_logic.patient import Patient
 
-    # затирка старой сессии: пост без результатов удаляем, с результатами —
-    # обезоруживаем (кнопки прочь, остаётся текст отчёта)
+    # затирка старой сессии: непропечатанный результат печатаем,
+    # интерактивный пост удаляем (отчёты уже живут отдельными постами)
     old = store.get(user_id)
     if old and old.get("post_id"):
         try:
-            old_patient = old["patient"]
-            if old_patient is not None and not old_patient.is_results_empty:
-                report = old_patient.get_reports()
-                await mm.patch_post(old["post_id"], report, blocks.finish(report))
-            else:
-                await mm.delete_post(old["post_id"])
+            await _print_pending_report(old, old.get("patient"), mm, channel_id)
+            await mm.delete_post(old["post_id"])
         except Exception:
             # не блокируем старт новой сессией из-за неудачной зачистки
             logger.exception("Не удалось зачистить пост старой сессии %s", old["post_id"])
 
     store.start(user_id, channel_id, patient=Patient())
-    props = blocks.func_menu(funcs=funcs, has_results=False, action_url=cfg.action_url)
+    props = blocks.func_menu(funcs=funcs, action_url=cfg.action_url)
     try:
         await mm.create_post(channel_id, "Выберите функцию для расчетов", props)
     except Exception:
@@ -263,6 +298,7 @@ async def handle_dialog_submit(payload: dict, store, cfg, mm) -> dict:
         return {"errors": {"value": "недопустимое значение"}}
 
     param.value = value
+    sess["window"] = "params"
 
     post_id = sess.get("post_id")
     if post_id:
@@ -309,6 +345,7 @@ async def handle_chat_message(user_id: str, channel_id: str, text: str,
 
     param.value = value
     sess.pop("awaiting", None)
+    sess["window"] = "params"
 
     post_id = sess.get("post_id")
     if post_id:

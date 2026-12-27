@@ -50,16 +50,12 @@ def check_props(p: dict):
 
 
 def test_func_menu():
-    p = blocks.func_menu(FUNCS, has_results=False, action_url=URL)
+    p = blocks.func_menu(FUNCS, action_url=URL)
     check_props(p)
     btns = [b for b in p["mm_blocks"] if b["type"] == "button"]
     assert len(btns) == 3
+    # сводной «печати результатов» больше нет — отчёты печатает каждый расчёт
     assert not any(b["action_id"] == "finish-print" for b in btns)
-
-    p2 = blocks.func_menu(FUNCS, has_results=True, action_url=URL)
-    check_props(p2)
-    assert any(b["action_id"] == "finish-print" and b["style"] == "success"
-               for b in p2["mm_blocks"] if b["type"] == "button")
 
 
 def test_sma_confirm():
@@ -112,7 +108,7 @@ def test_finish_no_actions():
 def test_no_duplicate_text_blocks():
     """Регрессия двойного заголовка: текст живёт в message поста,
     в блоках его быть не должно (MM рендерит и message, и blocks)."""
-    p = blocks.func_menu(FUNCS, False, URL)
+    p = blocks.func_menu(FUNCS, URL)
     assert not any(b["type"] == "text" for b in p["mm_blocks"])
     pv = blocks.param_values("текст-в-message", [("да", "yes")], URL)
     assert not any(b["type"] == "text" for b in pv["mm_blocks"])

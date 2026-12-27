@@ -61,20 +61,18 @@ def props(blocks: list, registry: dict) -> dict:
 
 # ---------------------------------------------------------------- окна
 
-def func_menu(funcs: list[tuple[str, str]], has_results: bool, action_url: str) -> dict:
-    """greet_window: выбор функции расчёта (+ печать результатов, если есть).
+def func_menu(funcs: list[tuple[str, str]], action_url: str) -> dict:
+    """greet_window: выбор функции расчёта.
 
     Текст заголовка передаётся полем message поста — здесь только кнопки,
-    иначе MM отрисует заголовок дважды.
+    иначе MM отрисует заголовок дважды. Печать сводного отчёта не нужна:
+    каждый результат печатается отдельным постом при возврате из расчёта.
     """
     blocks = []
     ids = []
     for text, fid in funcs:
         ids.append(f"func-{fid}")
         blocks.append(_button(text, f"func-{fid}", style="primary"))
-    if has_results:
-        ids.append("finish-print")
-        blocks.append(_button("печать результатов", "finish-print", style="success"))
     return props(blocks, _registry(action_url, ids))
 
 

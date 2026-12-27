@@ -299,14 +299,65 @@ async def test_full_calculation_and_finish(env):
     reg = interactive_ids(resp)
     assert {"to-params", "to-funcs", "finish"} <= set(reg)
 
-    # назад в меню функций: появляется «печать результатов»
-    resp2 = await handle_action(action("u1", "to-funcs"), store, CFG, mm)
-    assert "finish-print" in interactive_ids(resp2)
-
-    # финал: печать результатов, сессия закрыта — чистый текст без блоков
-    resp3 = await handle_action(action("u1", "finish-print"), store, CFG, mm)
+    # финал «задача решена»: непропечатанный отчёт уходит отдельным постом,
+    # сессия закрывается, пост становится коротким прощанием без кнопок
+    mm.posts.clear()
+    resp3 = await handle_action(action("u1", "finish"), store, CFG, mm)
     assert resp3["update"]["props"] == {}
+    assert mm.posts and "результат" in mm.posts[0][1].lower()
     assert store.get("u1") is None
+
+
+async def test_back_to_funcs_recreates_menu_below_report(env):
+    """Возврат из расчёта: отчёт печатается, НОВЫЙ пост меню создаётся ниже
+    (меню — всегда свежее сообщение), старый удаляется, контекст жив."""
+    store, mm = env
+    await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)
+    fill_all(store.get("u1")["patient"])
+    await handle_action(action("u1", "calculate"), store, CFG, mm)
+    mm.posts.clear()
+
+    resp = await handle_action(action("u1", "to-funcs"), store, CFG, mm)
+    assert resp == {}  # старый пост не патчим — он удалён
+    # два поста: отчёт, затем меню (в этом порядке — меню ниже)
+    assert len(mm.posts) == 2
+    assert "результат" in mm.posts[0][1].lower()
+    assert mm.posts[0][2] == {}  # отчёт без кнопок
+    assert any(b["type"] == "button" for b in mm.posts[1][2]["mm_blocks"])
+    # старый интерактивный пост удалён, сессия указывает на новый
+    assert mm.deleted == ["p1"]
+    assert store.get("u1")["post_id"] == "post-1"
+    assert not store.get("u1")["patient"].is_results_empty
+
+
+async def test_back_to_funcs_from_params_no_duplicate_print(env):
+    """Возврат из меню параметров без расчёта: отчёт не дублируется,
+    пост меню пересоздаётся; после нового расчёта — новая печать."""
+    store, mm = env
+    await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)
+    fill_all(store.get("u1")["patient"])
+    await handle_action(action("u1", "calculate"), store, CFG, mm)
+    await handle_action(action("u1", "to-funcs"), store, CFG, mm)  # печать №1 + меню
+    reports = [p for p in mm.posts if p[2] == {}]
+    assert len(reports) == 1
+
+    # зашли в новую функцию («Понимаю» -> меню параметров СМА), заполнили,
+    # вернулись БЕЗ расчёта — печати нет
+    await handle_action(action("u1", "func-sma_count"), store, CFG, mm)
+    await handle_action(action("u1", "ok-sma"), store, CFG, mm)
+    fill_all(store.get("u1")["patient"])
+    await handle_action(action("u1", "to-funcs"), store, CFG, mm)
+    reports = [p for p in mm.posts if p[2] == {}]
+    assert len(reports) == 1  # без новой печати
+
+    # новый расчёт и возврат — вторая печать
+    await handle_action(action("u1", "func-sma_count"), store, CFG, mm)
+    await handle_action(action("u1", "ok-sma"), store, CFG, mm)
+    fill_all(store.get("u1")["patient"])
+    await handle_action(action("u1", "calculate"), store, CFG, mm)
+    await handle_action(action("u1", "to-funcs"), store, CFG, mm)
+    reports = [p for p in mm.posts if p[2] == {}]
+    assert len(reports) == 2
 
 
 async def test_back_to_params_from_report_keeps_values(env):
@@ -400,33 +451,29 @@ async def test_start_deletes_old_post_without_results():
     assert mm.posts and mm.posts[0][0] == "dm1"  # новое меню создано
 
 
-async def test_start_disarms_old_post_with_results():
-    """Старая сессия с результатами: пост НЕ удаляется, кнопки убираются,
-    остаётся текст отчёта."""
+async def test_start_cleanup_prints_unprinted_and_deletes_old_post():
+    """Новый /start: непропечатанный отчёт старой сессии уходит отдельным
+    постом (результаты не теряются), интерактивный пост удаляется."""
     from mm_bot.router import handle_slash
     store = SessionStore()
+    store.start("u1", "dm1", post_id="p-old")
     mm = FakeMM(channel_type="D")
-    old = store.start("u1", "dm1", post_id="p-old")
-    p = old["patient"]
-    p.func_id = "blood_vol_count"
-    p.set_current_params()
-    for pid, par in p.params.current_params.items():
-        if str(par.fill_by_text_input) == "True":
-            par.value = 70 if pid == "weight" else 170
-        else:
-            par.value = par.get_btns()[0].id
-    p.change_func()
-    p.get_result()
-    assert not p.is_results_empty
+    # расчёт в старой сессии — отчёт ещё не напечатан
+    await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)
+    fill_all(store.get("u1")["patient"])
+    await handle_action(action("u1", "calculate"), store, CFG, mm)
+    mm.posts.clear()
 
     resp = await handle_slash({"user_id": "u1", "channel_id": "dm1"}, store, CFG, mm)
     assert resp == {}
-    assert mm.deleted == []  # пост с результатами не удалён
-    assert mm.patches and mm.patches[0][0] == "p-old"
-    _, message, props = mm.patches[0]
-    assert props == {}  # блоки и кнопки убраны, остался чистый текст
-    assert "результат" in message.lower()
-    assert mm.posts  # новая сессия с новым меню
+    # непропечатанный отчёт уцелел отдельным постом
+    assert mm.posts and "результат" in mm.posts[0][1].lower()
+    assert mm.posts[0][2] == {}
+    # старый интерактивный пост удалён, новая сессия с новым меню
+    assert "p1" in mm.deleted
+    new_sess = store.get("u1")
+    assert new_sess is not None
+    assert new_sess["patient"].is_results_empty  # новая сессия без результатов
 
 
 async def test_start_cleanup_failure_does_not_block_new_session():
