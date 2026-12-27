@@ -1,4 +1,4 @@
-"""Модалки (interactive dialogs) и валидация ввода значений.
+"""Валидация свободного ввода значений (ввод текстом в чат).
 
 Перенос on_entered_parameter_value из oac/dialogs/patient_dialog/selected.py:
 запятая→точка, isreal, fast_real, пределы LimitedParameter, >0 для остальных.
@@ -31,16 +31,18 @@ def validate_value(param, raw: str):
     return value
 
 
-def dialog_for_param(param, dialog_url: str) -> dict:
-    """Модалка ввода значения параметра (замена окна value_textinput).
+def dialog_for_param(param) -> dict:
+    """Диалог ввода значения параметра (замена окна value_textinput).
 
-    state = id параметра — MM вернёт его эхом в сабмите.
+    URL сабмита передаётся ОТДЕЛЬНО, на верхнем уровне запроса
+    dialogs/open ({trigger_id, url, dialog}) — url внутри dialog
+    MM отвергает с 400 «Invalid or missing url in request body».
     """
     title = (param.topic or param.btn_text or param.id)[:80]
     return {
         "title": title,
         "introduction_text": f"{title}. Введите значение числом"
-                             f" (можно с запятой или точкой).",
+                             " (можно с запятой или точкой).",
         "elements": [
             {
                 "type": "text",
@@ -49,7 +51,7 @@ def dialog_for_param(param, dialog_url: str) -> dict:
             }
         ],
         "submit_label": "OK",
-        "url": dialog_url,
         "state": param.id,
         "notify_on_cancel": False,
     }
+

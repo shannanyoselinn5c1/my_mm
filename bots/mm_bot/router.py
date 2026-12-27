@@ -92,10 +92,10 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
     if fid is not None:
         if fid == "apacheII_count":
             return _update(apache_text,
-                           blocks.apache_change(apache_text, apaches, cfg.action_url))
+                           blocks.apache_change(apaches, cfg.action_url))
         if fid == "sma_count":
             return _update(sma_confirm_text,
-                           blocks.sma_confirm(sma_confirm_text, cfg.action_url))
+                           blocks.sma_confirm(cfg.action_url))
         patient.func_id = fid
         return _update(patient.topic, _render_params_menu(patient, cfg))
 
@@ -118,9 +118,20 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
         patient.params.parameter_id = pid
         current = patient.params.current
         if str(current.fill_by_text_input) == "True":
-            await mm.open_dialog(payload.get("trigger_id", ""),
-                                 dialog_for_param(current, cfg.dialog_url))
-            return {}
+            # основной путь: модалка (URL сабмита — верхний уровень запроса).
+            # фолбэк: если модалка не открылась — ввод текстом в чат (awaiting)
+            try:
+                await mm.open_dialog(payload.get("trigger_id", ""),
+                                     cfg.dialog_url,
+                                     dialog_for_param(current))
+                return {}
+            except Exception:
+                logger.exception("Модалка не открылась — фолбэк на ввод текстом в чат")
+            sess["awaiting"] = pid
+            message = (f"{current.topic}\n\nВведите значение сообщением в этот чат "
+                       "(числом, можно с запятой: 170 или 1,5).")
+            return _update(message, blocks.input_window(cfg.action_url))
+        sess.pop("awaiting", None)
         variants = [(b.text, b.id) for b in current.get_btns()]
         return _update(current.topic,
                        blocks.param_values(current.topic, variants, cfg.action_url))
@@ -136,13 +147,16 @@ async def handle_action(payload: dict, store, cfg, mm) -> dict:
 
     # --- навигация
     if action == "to-params":
+        sess.pop("awaiting", None)
         return _update(patient.topic, _render_params_menu(patient, cfg))
 
     if action == "to-funcs":
+        sess.pop("awaiting", None)
         return _update("Выберите функцию для расчетов",
                        _render_func_menu(patient, cfg))
 
     if action == "calculate":
+        sess.pop("awaiting", None)
         patient.change_func()
         patient.get_result()
         result = patient.get_reports(last=True)
@@ -188,6 +202,21 @@ async def handle_slash(form: dict, store, cfg, mm) -> dict:
 
     from oac.program_logic.patient import Patient
 
+    # затирка старой сессии: пост без результатов удаляем, с результатами —
+    # обезоруживаем (кнопки прочь, остаётся текст отчёта)
+    old = store.get(user_id)
+    if old and old.get("post_id"):
+        try:
+            old_patient = old["patient"]
+            if old_patient is not None and not old_patient.is_results_empty:
+                report = old_patient.get_reports()
+                await mm.patch_post(old["post_id"], report, blocks.finish(report))
+            else:
+                await mm.delete_post(old["post_id"])
+        except Exception:
+            # не блокируем старт новой сессией из-за неудачной зачистки
+            logger.exception("Не удалось зачистить пост старой сессии %s", old["post_id"])
+
     store.start(user_id, channel_id, patient=Patient())
     props = blocks.func_menu(funcs=funcs, has_results=False, action_url=cfg.action_url)
     try:
@@ -210,6 +239,7 @@ async def handle_dialog_submit(payload: dict, store, cfg, mm) -> dict:
     sess = store.get(user_id)
     if sess is None or not state:
         return {"errors": {"value": "Сессия потеряна. Начните заново: /start"}}
+    sess.pop("awaiting", None)  # модалка приоритетнее фолбэка
     patient = sess["patient"]
     if getattr(patient, "params", None) is None:
         return {"errors": {"value": "Сессия потеряна. Начните заново: /start"}}
@@ -227,6 +257,60 @@ async def handle_dialog_submit(payload: dict, store, cfg, mm) -> dict:
 
     post_id = sess.get("post_id")
     if post_id:
-        props = _render_params_menu(patient, cfg)
-        await mm.patch_post(post_id, patient.topic, props)
+        try:
+            await mm.patch_post(post_id, patient.topic,
+                                _render_params_menu(patient, cfg))
+        except Exception:
+            logger.exception("Не удалось обновить пост меню после модалки")
     return {}
+
+
+# ------------------------------------------------------------- ввод значений текстом в чат
+
+async def handle_chat_message(user_id: str, channel_id: str, text: str,
+                              store, cfg, mm) -> None:
+    """Свободный ввод в DM: бот ждёт значение параметра (sess['awaiting']).
+
+    Цикл как в aiogram TextInput: неверное значение — ephemeral-подсказка,
+    сессия остаётся в ожидании; верное — записываем и обновляем меню.
+    """
+    sess = store.get(user_id)
+    if sess is None:
+        return  # без сессии молчим (меню создают /start и кнопки)
+    pid = sess.get("awaiting")
+    if not pid:
+        return  # не в режиме ввода — игнорируем болтовню
+
+    patient = sess["patient"]
+    param = patient.params.data.get(pid) if getattr(patient, "params", None) else None
+    if param is None:
+        sess.pop("awaiting", None)
+        return
+
+    try:
+        value = validate_value(param, text)
+    except InvalidValue:
+        try:
+            await mm.ephemeral(user_id, channel_id,
+                               "недопустимое значение, попробуйте ещё раз "
+                               "(числом, можно с запятой: 170 или 1,5)")
+        except Exception:
+            logger.exception("Не удалось отправить ephemeral в DM %s", channel_id)
+        return
+
+    param.value = value
+    sess.pop("awaiting", None)
+
+    post_id = sess.get("post_id")
+    if post_id:
+        try:
+            await mm.patch_post(post_id, patient.topic,
+                                _render_params_menu(patient, cfg))
+        except Exception:
+            logger.exception("Не удалось обновить пост меню после ввода")
+    else:
+        try:
+            await mm.ephemeral(user_id, channel_id, "Принято. Продолжайте по кнопкам.")
+        except Exception:
+            pass
+

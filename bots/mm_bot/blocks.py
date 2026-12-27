@@ -62,8 +62,12 @@ def props(blocks: list, registry: dict) -> dict:
 # ---------------------------------------------------------------- окна
 
 def func_menu(funcs: list[tuple[str, str]], has_results: bool, action_url: str) -> dict:
-    """greet_window: выбор функции расчёта (+ печать результатов, если есть)."""
-    blocks = [_text("Выберите функцию для расчетов")]
+    """greet_window: выбор функции расчёта (+ печать результатов, если есть).
+
+    Текст заголовка передаётся полем message поста — здесь только кнопки,
+    иначе MM отрисует заголовок дважды.
+    """
+    blocks = []
     ids = []
     for text, fid in funcs:
         ids.append(f"func-{fid}")
@@ -74,15 +78,15 @@ def func_menu(funcs: list[tuple[str, str]], has_results: bool, action_url: str) 
     return props(blocks, _registry(action_url, ids))
 
 
-def sma_confirm(text: str, action_url: str) -> dict:
-    """sma_confirm_window: дисклеймер СМА + «Понимаю»."""
-    blocks = [_text(text), _button("Понимаю", "ok-sma", style="primary")]
+def sma_confirm(action_url: str) -> dict:
+    """sma_confirm_window: «Понимаю» (текст дисклеймера — в message)."""
+    blocks = [_button("Понимаю", "ok-sma", style="primary")]
     return props(blocks, _registry(action_url, ["ok-sma"]))
 
 
-def apache_change(text: str, apaches: list[tuple[str, str]], action_url: str) -> dict:
-    """apache_change_window: выбор шкалы APACHE II."""
-    blocks = [_text(text)]
+def apache_change(apaches: list[tuple[str, str]], action_url: str) -> dict:
+    """apache_change_window: выбор шкалы APACHE II (текст — в message)."""
+    blocks = []
     ids = []
     for text_, fid in apaches:
         ids.append(f"apache-{fid}")
@@ -99,10 +103,10 @@ def params_menu(topic: str,
                 action_url: str) -> dict:
     """params_menu: меню параметров (select) + «рассчитать» (когда всё заполнено).
 
-    options: (текст_кнопки, id_параметра) — как patient.params.get_btns().
-    filled_summary: статусная строка «✓ рост: 170см...» (может быть пустой).
+    topic идёт полем message; в блоках — статусная строка (не дублируется)
+    и интерактив. options: (текст_кнопки, id_параметра).
     """
-    blocks = [_text(topic)]
+    blocks = []
     if filled_summary:
         blocks.append(_text(filled_summary, is_subtle=True, size="small"))
     blocks.append(_select("param", "Выберите параметр", options))
@@ -118,8 +122,8 @@ def params_menu(topic: str,
 def param_values(topic: str,
                  variants: list[tuple[str, str]],
                  action_url: str) -> dict:
-    """param_value_onclickinput_menu: выбор значения параметра кнопками."""
-    blocks = [_text(topic)]
+    """param_value_onclickinput_menu: выбор значения кнопками (текст — в message)."""
+    blocks = []
     ids = []
     for text, vid in variants:
         ids.append(f"value-{vid}")
@@ -129,10 +133,15 @@ def param_values(topic: str,
     return props(blocks, _registry(action_url, ids))
 
 
+def input_window(action_url: str) -> dict:
+    """Режим ввода с клавиатуры: инструкция — в message, здесь только «назад»."""
+    blocks = [_button("<< назад", "to-params")]
+    return props(blocks, _registry(action_url, ["to-params"]))
+
+
 def report(result: str, action_url: str) -> dict:
-    """report_menu: результат + навигация."""
+    """report_menu: результат (message) + навигация."""
     blocks = [
-        _text(result),
         _button("<< изменить параметры", "to-params"),
         _button("<< назад в меню функций", "to-funcs"),
         _button("задача решена!", "finish", style="success"),
@@ -141,5 +150,6 @@ def report(result: str, action_url: str) -> dict:
 
 
 def finish(result: str) -> dict:
-    """finish_window: итоговый отчёт, сессия закрыта — действий нет."""
-    return props([_text(result)], {})
+    """finish_window: итоговый отчёт — чистый текст, блоков нет (message)."""
+    del result  # текст живёт в message; props пуст
+    return {}

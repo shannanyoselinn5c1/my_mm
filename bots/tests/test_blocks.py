@@ -63,13 +63,13 @@ def test_func_menu():
 
 
 def test_sma_confirm():
-    p = blocks.sma_confirm("дисклеймер СМА", URL)
+    p = blocks.sma_confirm(URL)
     check_props(p)
-    assert p["mm_blocks"][0]["type"] == "text"
+    assert [b["action_id"] for b in p["mm_blocks"]] == ["ok-sma"]
 
 
 def test_apache_change():
-    p = blocks.apache_change("выберите вариант", APACHES, URL)
+    p = blocks.apache_change(APACHES, URL)
     check_props(p)
     btns = [b for b in p["mm_blocks"] if b["type"] == "button"]
     assert len(btns) == 3  # 2 шкалы + назад
@@ -105,9 +105,23 @@ def test_report():
 
 
 def test_finish_no_actions():
-    p = blocks.finish("итоговый отчёт")
-    assert p["mm_blocks_actions"] == {}
-    assert p["mm_blocks"][0]["text"] == "итоговый отчёт"
+    """Финал — чистый текст: props пуст, текст живёт в message поста."""
+    assert blocks.finish("итоговый отчёт") == {}
+
+
+def test_no_duplicate_text_blocks():
+    """Регрессия двойного заголовка: текст живёт в message поста,
+    в блоках его быть не должно (MM рендерит и message, и blocks)."""
+    p = blocks.func_menu(FUNCS, False, URL)
+    assert not any(b["type"] == "text" for b in p["mm_blocks"])
+    pv = blocks.param_values("текст-в-message", [("да", "yes")], URL)
+    assert not any(b["type"] == "text" for b in pv["mm_blocks"])
+    sc = blocks.sma_confirm(URL)
+    assert not any(b["type"] == "text" for b in sc["mm_blocks"])
+    # в params_menu единственный text-блок — статусная строка
+    pm = blocks.params_menu("топик", [("рост", "height")], "• статус", False, URL)
+    texts = [b for b in pm["mm_blocks"] if b["type"] == "text"]
+    assert len(texts) == 1 and texts[0]["text"] == "• статус"
 
 
 def test_aid_sanitization():

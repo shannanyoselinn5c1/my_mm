@@ -52,9 +52,27 @@ class MM:
             "props": props or {},
         })
 
-    async def open_dialog(self, trigger_id: str, dialog: dict) -> None:
+    async def delete_post(self, post_id: str) -> None:
+        assert self._http is not None and not self._http.closed, "MM client not started"
+        async with self._http.delete(f"{self.base}/api/v4/posts/{post_id}") as r:
+            if r.status >= 400 and r.status != 404:
+                body = await r.text()
+                logger.error("MM DELETE /posts/%s -> %s: %s", post_id, r.status, body[:500])
+                r.raise_for_status()
+
+    async def get_me_id(self) -> str:
+        """id бота (чтобы WS-слушатель не реагировал на собственные посты)."""
+        assert self._http is not None and not self._http.closed, "MM client not started"
+        async with self._http.get(f"{self.base}/api/v4/users/me") as r:
+            r.raise_for_status()
+            return (await r.json())["id"]
+
+    async def open_dialog(self, trigger_id: str, url: str, dialog: dict) -> None:
+        """Открыть модалку. url — сабмитный URL НА ВЕРХНЕМ уровне запроса:
+        MM требует {trigger_id, url, dialog}; url внутри dialog = 400."""
         await self._post("/api/v4/actions/dialogs/open", {
             "trigger_id": trigger_id,
+            "url": url,
             "dialog": dialog,
         })
 
