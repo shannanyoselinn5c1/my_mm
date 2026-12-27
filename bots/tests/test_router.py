@@ -110,7 +110,8 @@ async def test_apache_redirect(env):
 
 async def test_text_input_opens_dialog_with_top_level_url(env):
     """Выбор текстового параметра: модалка; URL сабмита — на верхнем уровне
-    запроса (регрессия 400 «Invalid or missing url in request body»)."""
+    запроса (регрессия 400 «Invalid or missing url in request body»).
+    Заголовок — короткий btn_text (регрессия обрезки «от 140» → «от 1»)."""
     store, mm = env
     await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)
     resp = await handle_action(action("u1", "param", selected="weight"), store, CFG, mm)
@@ -120,8 +121,13 @@ async def test_text_input_opens_dialog_with_top_level_url(env):
     assert trigger == "t1"
     assert url == CFG.dialog_url           # url передан ОТДЕЛЬНО от dialog
     assert "url" not in dialog             # внутри dialog его быть не должно
+    assert dialog["title"] == "вес"        # короткий заголовок, не topic
     assert dialog["state"] == "weight"
     assert dialog["elements"][0]["name"] == "value"
+    assert dialog["elements"][0]["display_name"] == "вес"
+    # полный топик с диапазоном и подсказкой округления — в introduction
+    assert "40" in dialog["introduction_text"] and "160" in dialog["introduction_text"]
+    assert "округл" in dialog["introduction_text"]
     assert "awaiting" not in store.get("u1")
 
 
@@ -164,6 +170,22 @@ async def test_dialog_submit_invalid_value(env):
         store, CFG, mm)
     assert resp == {"errors": {"value": "недопустимое значение"}}
     assert not mm.patches
+
+
+async def test_dialog_submit_decimal_shows_without_trailing_zero(env):
+    """Дробное округляется ядром (60,5 → 60.0), статус показывает «вес: 60кг»
+    без хвостового «.0» (регрессия «вес: 60.0кг»)."""
+    store, mm = env
+    await handle_action(action("u1", "func-blood_vol_count"), store, CFG, mm)
+    await handle_action(action("u1", "param", selected="weight"), store, CFG, mm)
+    await handle_dialog_submit(
+        {"user_id": "u1", "state": "weight", "submission": {"value": "60,5"}},
+        store, CFG, mm)
+    resp = await handle_action(action("u1", "to-params"), store, CFG, mm)
+    status = "\n".join(b["text"] for b in resp["update"]["props"]["mm_blocks"]
+                       if b["type"] == "text")
+    assert "✓ вес: 60кг" in status
+    assert "60.0" not in status
 
 
 async def test_dialog_submit_lost_session(env):

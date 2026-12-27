@@ -27,11 +27,18 @@ class MM:
             await self._http.close()
 
     async def _post(self, path: str, payload: dict) -> dict | None:
+        return await self._request("POST", path, payload)
+
+    async def _put(self, path: str, payload: dict) -> dict | None:
+        return await self._request("PUT", path, payload)
+
+    async def _request(self, method: str, path: str,
+                       payload: dict) -> dict | None:
         assert self._http is not None and not self._http.closed, "MM client not started"
-        async with self._http.post(f"{self.base}{path}", json=payload) as r:
+        async with self._http.request(method, f"{self.base}{path}", json=payload) as r:
             if r.status >= 400:
                 body = await r.text()
-                logger.error("MM POST %s -> %s: %s", path, r.status, body[:500])
+                logger.error("MM %s %s -> %s: %s", method, path, r.status, body[:500])
                 r.raise_for_status()
             if r.content_type == "application/json":
                 return await r.json()
@@ -47,7 +54,8 @@ class MM:
 
     async def patch_post(self, post_id: str, message: str,
                          props: dict[str, Any] | None = None) -> dict | None:
-        return await self._post(f"/api/v4/posts/{post_id}/patch", {
+        # PATCH поста в MM — метод PUT (POST на /patch даёт 405)
+        return await self._put(f"/api/v4/posts/{post_id}/patch", {
             "message": message,
             "props": props or {},
         })

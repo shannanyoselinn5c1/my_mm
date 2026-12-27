@@ -31,18 +31,28 @@ def validate_value(param, raw: str):
     return value
 
 
+def _rounding_hint(param) -> str:
+    """Подсказка об округлении: after_dot=0 -> до целых, иначе до N знаков."""
+    nd = getattr(param, 'ndigits', None)
+    if nd is None:
+        return ""
+    if nd == 0:
+        return " Дробное значение будет округлено до целых (170,5 → 171)."
+    return f" Значение будет округлено до {nd} знака(ов) после запятой."
+
+
 def dialog_for_param(param) -> dict:
     """Диалог ввода значения параметра (замена окна value_textinput).
 
-    URL сабмита передаётся ОТДЕЛЬНО, на верхнем уровне запроса
-    dialogs/open ({trigger_id, url, dialog}) — url внутри dialog
-    MM отвергает с 400 «Invalid or missing url in request body».
+    title — короткий btn_text («рост»), лимит MM 80 символов; полный topic
+    (с диапазоном и подсказкой округления) — в introduction_text; подпись
+    поля не дублирует топик. URL сабмита передаётся ОТДЕЛЬНО, на верхнем
+    уровне запроса dialogs/open ({trigger_id, url, dialog}).
     """
-    title = (param.topic or param.btn_text or param.id)[:80]
+    title = (param.btn_text or param.id)[:80]
     return {
         "title": title,
-        "introduction_text": f"{title}. Введите значение числом"
-                             " (можно с запятой или точкой).",
+        "introduction_text": f"{param.topic.rstrip('.')}.{_rounding_hint(param)}",
         "elements": [
             {
                 "type": "text",

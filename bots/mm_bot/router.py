@@ -28,12 +28,21 @@ def _params_status(patient) -> str:
     button_text у параметров сам кодирует состояние: для выбора —
     «вес плода от 2.5 до 4кг»/«плодный пузырь: норма» (дефолты легальны),
     для текстового ввода — «рост: 170» или просто «рост», если не введён.
+    Числовые с after_dot=0 показываем без хвостового «.0» (170.0 → 170).
     """
     lines = []
     for pid in patient.params.current_params:
         p = patient.params.current_params[pid]
-        mark = "✓" if getattr(p, 'value', None) else "•"
-        lines.append(f"{mark} {p.button_text}")
+        v = getattr(p, 'value', None)
+        mark = "✓" if v else "•"
+        text = p.button_text
+        if (v is not None and getattr(p, 'ndigits', None) == 0
+                and isinstance(v, float) and v.is_integer()):
+            try:
+                text = p.btn_text_filled.format(int(v))
+            except Exception:
+                pass
+        lines.append(f"{mark} {text}")
     return "\n".join(lines)
 
 
